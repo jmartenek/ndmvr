@@ -1,66 +1,63 @@
 # NDMVR (2D Mode)
 
-Interactive 2D & desktop particle physics data visualization client built with React, TypeScript, Three.js (`@react-three/fiber`, `@react-three/uikit`), JSROOT, and `@ndmspc/ndmvr-core`.
+Interaktívny 2D a desktopový klient na vizualizáciu dát (React, TypeScript, Three.js, JSROOT, `@ndmspc/ndmvr-core`).
+
+## Videoprezentácia
+
+* **YouTube:** <https://youtu.be/nz-v-q6cLz8>
+
+## Reflexia
+
+* **Najdôležitejšie zmeny oproti digitálnemu prototypu:** Zapracovali sme zistenia z používateľského testovania — doplnili sme jasnú spätnú väzbu a ochranu pred stratou scény pri chybe importu v `Settings` (`Your workspace has not changed.`), stav validácie súboru, označenie podporovaného formátu (`.root`) a stručné inštrukcie v krokoch `Explorer` (`Reshape`, `Map`, `Spectra`) vrátane predvolených hodnôt.
+
+* **Nesprávne pôvodné rozhodnutie:** Pôvodný návrh sa spoliehal len na názvy dropdownov v `Explorer` bez kontextových inštrukcií a v `Settings` nezobrazoval stav spracovania ani zachovanie pôvodného stavu pri neplatnom súbore, čo pri testovaní spôsobovalo neistotu a obavu zo straty rozpracovanej scény.
+
+* **Nevyriešený problém:** Pri súčasnom otvorení a duplikovaní viacerých plávajúcich okien (`Pads`, `Explorer`, `Bin Information`) dochádza k ich prekrývaniu.
+
+## Deklarácia použitia generatívnej AI
+
+* **Nástroje:** Gemini/Figma Make
+
+* **Účel:** Pomoc pri štruktúrovaní React/TypeScript komponentov, ladení CSS štýlov pre responzívne plávajúce okná a úprave dokumentácie. Všetok vygenerovaný kód bol manuálne skontrolovaný, upravený a otestovaný.
 
 ---
 
-## Prerequisites
+## Inštalácia a spustenie
 
-- **Node.js** (v18+ or v20+ recommended) and **npm**
-- *(Optional)* A running **`ndmspc` backend server** (default: `ws://localhost:8080/ws/root.websocket`) for live WebSocket streaming, the **Explorer** workflow (`Open file` → `Reshape` → `Map` → `Spectra`), and interactive 2D **Pads**. Static demo datasets and HTTP `.json`/`.root` files work without a local server.
+**Požiadavky:** Node.js (v18+), npm a  `ndmspc` backend na `ws://localhost:8080/ws/root.websocket` pre živé dáta (Explorer bez toho nebude fungovat).
 
----
+- **Spustenie `ndmspc` servera (Docker)** — podľa [oficiálnej dokumentácie](https://ndmspc.gitlab.io/docs/ndmspc/installation/container/):
+  ```bash
+  docker run --rm --name ndmspc -p 8080:8080 [registry.gitlab.com/ndmspc/ndmspc/base:v1.4.0-rc51](https://registry.gitlab.com/ndmspc/ndmspc/base:v1.4.0-rc51)
+  ```
 
-## Getting Started
 
-1. **Install dependencies**
+1. **Inštalácia závislostí:**
+
    ```bash
    npm install
    ```
 
-2. **Configure environment variables (optional)**
-   Create a `.env` or `.env.local` file in the project root to toggle UI window features:
-   ```env
-   VITE_NDMVR_DUPLICATE_WINDOW_ENABLED=true
-   VITE_NDMVR_CHAT_ENABLED=false
-   ```
+2. **Spustenie vývojového servera:**
 
-3. **Start the development server**
    ```bash
    npm run dev
    ```
-   Open the local URL printed by Vite (typically `http://localhost:5173`) in your browser.
 
----
+   Aplikácia sa otvorí na lokálnej adrese vypísanej v termináli (zvyčajne `http://localhost:5173`).
 
-## Available Scripts
 
-| Command | Description |
+## Skripty a ovládanie
+
+| Príkaz | Popis |
 | :--- | :--- |
-| `npm run dev` | Starts the Vite development server with hot module replacement. |
-| `npm run build` | Builds the production bundle / library (`vite.config.ts`). |
-| `npm run preview` | Previews the production build locally. |
-| `npm run lint` | Runs ESLint across the codebase. |
+| `npm run dev` | Spustí vývojový server (Vite). |
+| `npm run build` | Vytvorí produkčný build. |
+| `npm run preview` | Lokálny náhľad produkčného buildu. |
+| `npm run lint` | Kontrola kódu cez ESLint. |
 
----
-
-## 2D Mode Usage Guide
-
-- **Toggle Floating Menu (`M`)**: Press `M` (or click the top-right menu toggle icon) to show or hide the floating UI overlay.
-- **2D Window Management**:
-  - Drag the top handle bar of any floating window to move it across the viewport.
-  - Drag the bottom-right corner handle to resize/scale the window.
-  - Click the **Duplicate (`+`)** icon in the window header to spawn additional floating panels side-by-side (e.g., `Explorer` + `Pads` + `Bin Information`).
-- **JSROOT 2D Canvas View**: Use the **Full 3D Mode** toggle switch in the bottom-left corner to switch between the 2D JSROOT tabbed canvas view and the interactive viewport.
-- **Camera & Navigation**:
-  - Click and drag on the canvas to look around.
-  - Use `W` `A` `S` `D` to move horizontally and `Q` / `E` to move down/up.
-- **Loading & Exploring Data**:
-  - **Live Stream (WebSocket) + Explorer**: Connect to `ws://localhost:8080/ws/root.websocket` and step through `Open file` → `Reshape` → `Map` → `Spectra`.
-  - **Pads**: View 2D JSROOT projections and spectra generated across `pad1`–`pad4`.
-- **Scene Modes (`Ctrl + M` / `B`)**:
-  - Press `Ctrl + M` to toggle **Modify** mode and resize/reposition histogram bounds.
-  - Press `B` to toggle **BinBox** hover inspection tooltips.
-- **Workspace Export / Import (`Settings`)**:
-  - Click **Export** in the `Settings` panel to save `workspace.json` (configuration, pad layouts, and open floating window positions).
-  - Click **Import** to validate and restore a saved `workspace.json` file.
+* **`M`** – zobrazenie / skrytie plávajúceho menu
+* **Hlavička / pravý dolný roh okna** – zmena veľkosti panelov, ikona **`+`** duplikuje okno
+* **Prepínač `Full 3D Mode` (vľavo dole)** – prepnutie medzi 2D JSROOT plátnom a 3D scénou
+* **`W A S D` / `Q E` / ťahanie myšou** – pohyb v scéne
+* **`Settings` → `Export` / `Import`** – uloženie a načítanie rozloženia pracovnej plochy (`workspace.json`)
