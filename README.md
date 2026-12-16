@@ -1,47 +1,68 @@
-# React + Vite
+# NDMVR (2D Mode)
 
-## Controlling the NDMVR scene
+Interactive 2D & desktop particle physics data visualization client built with React, TypeScript, Three.js (`@react-three/fiber`, `@react-three/uikit`), JSROOT, and `@ndmspc/ndmvr-core`.
 
-```tsx
-import { NdmvrEnv } from "@ndmspc/ndmvr";
+---
 
-<NdmvrEnv interactive={isSceneActive} />;
-```
+## Prerequisites
 
-`interactive` defaults to `true`. It is also available on `NdmvrBase` for custom
-scene compositions. Changing it keeps the Canvas, camera, histograms, and rendering
-alive. Each Canvas has its own input gate; disabling one does not disable another.
+- **Node.js** (v18+ or v20+ recommended) and **npm**
+- *(Optional)* A running **`ndmspc` backend server** (default: `ws://localhost:8080/ws/root.websocket`) for live WebSocket streaming, the **Explorer** workflow (`Open file` → `Reshape` → `Map` → `Spectra`), and interactive 2D **Pads**. Static demo datasets and HTTP `.json`/`.root` files work without a local server.
 
-When false, NDMVR disables scene pointer and wheel events, desktop/touch camera
-controls, mobile movement buttons, its keyboard/VR action bindings, XR locomotion,
-XR hit testing, and its DOM controls. Its UIKit text inputs are disabled too.
-Pending single clicks, hover feedback, held actions, and active drags are cleared.
-An in-progress histogram resize finishes at its current bounds. Existing histogram
-selections are preserved. The surrounding page can still receive input and scroll.
+---
 
-Core's native histogram keyboard handlers remain active: numeric layer shortcuts,
-reset, parent-layer navigation, and outline visibility. Core has no supported
-per-painter enable/disable API for those handlers. NDMVR does not intercept global
-keyboard events to suppress them. XR head tracking also continues; disabling
-interaction does not stop an XR session. Custom child components with their own
-DOM/window listeners must manage those listeners themselves. Existing shared Core
-subjects, menu/scene-mode stores, and the exported XR store remain shared; this prop
-controls input, not independent scene data or simultaneous XR sessions.
+## Getting Started
 
-Fullscreen uses the NDMVR container, including its Canvas and controls. The button
-and the browser's Escape behavior exit fullscreen normally.
+1. **Install dependencies**
+   ```bash
+   npm install
+   ```
 
-This template provides a minimal setup to get React working in Vite with HMR and linting via [oxlint](https://oxc.rs/docs/guide/usage/linter).
+2. **Configure environment variables (optional)**
+   Create a `.env` or `.env.local` file in the project root to toggle UI window features:
+   ```env
+   VITE_NDMVR_DUPLICATE_WINDOW_ENABLED=true
+   VITE_NDMVR_CHAT_ENABLED=false
+   ```
 
-Currently, two official plugins are available:
+3. **Start the development server**
+   ```bash
+   npm run dev
+   ```
+   Open the local URL printed by Vite (typically `http://localhost:5173`) in your browser.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Babel](https://babeljs.io/) for Fast Refresh
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/) for Fast Refresh
+---
 
-## Linting and formatting
+## Available Scripts
 
-- `npm run lint` — lint with oxlint
-- `npm run fmt` — format with oxfmt
-- `npm run fmt:check` — verify formatting
+| Command | Description |
+| :--- | :--- |
+| `npm run dev` | Starts the Vite development server with hot module replacement. |
+| `npm run build` | Builds the production bundle / library (`vite.config.ts`). |
+| `npm run preview` | Previews the production build locally. |
+| `npm run lint` | Runs ESLint across the codebase. |
 
-Commits are checked by husky and lint-staged.
+---
+
+## 2D Mode Usage Guide
+
+- **Toggle Floating Menu (`M`)**: Press `M` (or click the top-right menu toggle icon) to show or hide the floating UI overlay.
+- **2D Window Management**:
+  - Drag the top handle bar of any floating window to move it across the viewport.
+  - Drag the bottom-right corner handle to resize/scale the window.
+  - Click the **Duplicate (`+`)** icon in the window header to spawn additional floating panels side-by-side (e.g., `Explorer` + `Pads` + `Bin Information`).
+- **JSROOT 2D Canvas View**: Use the **Full 3D Mode** toggle switch in the bottom-left corner to switch between the 2D JSROOT tabbed canvas view and the interactive viewport.
+- **Camera & Navigation**:
+  - Click and drag on the canvas to look around.
+  - Use `W` `A` `S` `D` to move horizontally and `Q` / `E` to move down/up.
+- **Loading & Exploring Data**:
+  - **Demo**: Load built-in sample nested histograms (`h3scat`, `cernstaff_145_369`, `histo125`, etc.) without a backend.
+  - **Live Stream (WebSocket) + Explorer**: Connect to `ws://localhost:8080/ws/root.websocket` and step through `Open file` → `Reshape` → `Map` → `Spectra`.
+  - **Pads**: View 2D JSROOT projections and spectra generated across `pad1`–`pad4`.
+  - **File Browser**: Open local or remote `.root` files (e.g., `https://root.cern/js/files/hsimple.root`).
+- **Scene Modes (`Ctrl + M` / `B`)**:
+  - Press `Ctrl + M` to toggle **Modify** mode and resize/reposition histogram bounds.
+  - Press `B` to toggle **BinBox** hover inspection tooltips.
+- **Workspace Export / Import (`Settings`)**:
+  - Click **Export** in the `Settings` panel to save `workspace.json` (configuration, pad layouts, and open floating window positions).
+  - Click **Import** to validate and restore a saved `workspace.json` file.
