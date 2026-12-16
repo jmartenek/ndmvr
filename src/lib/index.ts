@@ -14,6 +14,8 @@ import BinInfo from "./components/ui/shared/menu/panels/BinInfo.tsx";
 import DrawOptions from "./components/ui/shared/menu/panels/DrawOptions.tsx";
 import SettingsPanel from "./components/ui/shared/menu/panels/settings/SettingsPanel.tsx";
 import Demo from "./components/ui/shared/menu/panels/Demo.tsx";
+import Pads from "./components/ui/shared/menu/panels/Pads.tsx";
+import ServerInfo from "./components/ui/shared/menu/panels/ServerInfo.tsx";
 import ModeToolsPanel from "./components/ui/shared/panels/ModeToolsPanel.tsx";
 import {
   WsConnectionMenu,
@@ -36,6 +38,9 @@ import {
   functionSubjectGet,
   stateSubjectGet,
 } from "@ndmspc/ndmvr-core";
+import Chat from "./components/ui/shared/menu/panels/Chat.tsx";
+import ChatMessage from "./components/ui/shared/menu/panels/ChatMessage.tsx";
+import ChatAvatar from "./components/ui/shared/menu/panels/ChatAvatar.tsx";
 
 export {
   NdmspcNavigator,
@@ -53,6 +58,11 @@ export {
   DrawOptions,
   SettingsPanel,
   Demo,
+  Pads,
+  ServerInfo,
+  Chat,
+  ChatMessage,
+  ChatAvatar,
   ModeToolsPanel,
   WsConnectionMenu,
   HttpConnectionMenu,
@@ -88,6 +98,22 @@ export type {
   HistogramSizeMm,
 } from "./export/histogramExport.ts";
 
+export {
+  clearHistogramPad,
+  handleMessage,
+  readHistogramPad,
+  showHistogramPad,
+  showHistogramPads,
+} from "./stores/histogramWorkspace/handleMessage.ts";
+export type {
+  HistogramMessageContext,
+  HistogramDrawingOptions,
+} from "./stores/histogramWorkspace/handleMessage.ts";
+export {
+  getHistogramScenePads,
+  type HistogramMessagePad,
+} from "./stores/histogramWorkspace/messageDrawing.ts";
+
 // Export types for component props
 export type { NdmspcEnvProps } from "./components/env/NdmspcEnv.tsx";
 export type { BrowserConfig } from "./components/ui/shared/browser/BrowserContent.tsx";
@@ -110,6 +136,11 @@ export type { DesktopControllerProps } from "./components/systems/inputs/Desktop
 export type { VRControllerProps } from "./components/systems/inputs/VRController.tsx";
 export type { MenuProps } from "./components/ui/shared/menu/Menu.tsx";
 export type { BinInfoProps } from "./components/ui/shared/menu/panels/BinInfo.tsx";
+export type {
+  ChatMessageProps,
+  ChatMessageData,
+} from "./components/ui/shared/menu/panels/ChatMessage.tsx";
+export type { ChatAvatarProps } from "./components/ui/shared/menu/panels/ChatAvatar.tsx";
 export type { NdmspcConfig } from "./interfaces/NdmspcConfig.ts";
 export type { NdmvrConfig } from "./interfaces/NdmvrConfig.ts";
 

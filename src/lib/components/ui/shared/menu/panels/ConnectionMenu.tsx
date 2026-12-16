@@ -31,10 +31,10 @@ HttpConnectionMenu.menuLabel = "Fetch via HTTP";
 function ConnectionMenu({ type }: ConnectionMenuProps) {
   const [selectedHistogram, setSelectedHistogram] = useState(null);
 
-  const [availableArrays, setAvailableArrays] = useState([]);
+  const [availableArrays, setAvailableArrays] = useState(["content"]);
   const [selectedArray, setSelectedArray] = useState("content");
 
-  const [availableSets, setAvailableSets] = useState(["content"]);
+  const [availableSets, setAvailableSets] = useState([]);
   const [selectedSets, setSelectedSets] = useState([]);
 
   const [selectedRenderer, setSelectedRenderer] = useState("ndmvr");
@@ -59,11 +59,6 @@ function ConnectionMenu({ type }: ConnectionMenuProps) {
         if (e.arrays) setAvailableArrays(e.arrays);
         if (e.selectedArray) setSelectedArray(e.selectedArray);
       });
-
-    setAvailableSets([]);
-    setSelectedSets([]);
-    setAvailableArrays(["content"]);
-    setSelectedArray("content");
 
     return () => {
       stateSubject.unsubscribe();

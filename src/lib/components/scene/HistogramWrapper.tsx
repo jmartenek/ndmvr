@@ -8,7 +8,6 @@ import { useXR } from "@react-three/xr";
 import {
   configSubjectGet,
   HistogramJsrootClass,
-  type HistogramData,
   histogramSubjectGet,
   functionSubjectGet,
   THnPainter,
@@ -42,7 +41,11 @@ import {
   registerHistogramExportSource,
   unregisterHistogramExportSource,
 } from "../../export/histogramExport";
-import { activateHistogramPad, prepareHistogramPadState } from "../../stores/histogramWorkspace";
+import {
+  activateHistogramPad,
+  prepareHistogramPadState,
+  type HistogramData,
+} from "../../stores/histogramWorkspace";
 
 export interface HistogramWrapperProps {
   id: string;
@@ -67,6 +70,8 @@ type HistogramPointerEvent = ThreeEvent<MouseEvent | PointerEvent> & {
 
 type SyncablePainter = THnPainter & {
   _ndmvrMeshSyncInstalled?: boolean;
+  /** Kept over a jsroot interlude: still the current painter, but off stage (see `setAsideNested`). */
+  _ndmvrSetAside?: boolean;
 };
 const CLICK_DELAY_MS = 300;
 const XR_SYNTHETIC_CLICK_SUPPRESSION_MS = CLICK_DELAY_MS;
@@ -152,6 +157,10 @@ export default function HistogramWrapper({ id }: HistogramWrapperProps) {
   // JSROOT needs the untransformed mesh bounds so drag-end scaling can be applied correctly.
   const jsrootBaseBounds = useRef<ObjectBounds | null>(null);
   const nestedHistogram = useRef<SyncablePainter | null>(null);
+  // The tree the nested painter was built for. A different generation is a different tree, so the painter
+  // is rebuilt rather than updated in place: `updateHistogram` keeps meshes and the pointer of the old
+  // tree, which renders a second run's drawing on top of the first one's geometry.
+  const nestedTree = useRef<unknown>(undefined);
   const retiredPainters = useRef(new WeakSet<object>());
   const pendingPainters = useRef(new WeakSet<object>());
   const jsrootMeshObject = useRef<THREE.Object3D | null>(null);
@@ -243,7 +252,11 @@ export default function HistogramWrapper({ id }: HistogramWrapperProps) {
 
   const isCurrentNestedPainter = useCallback(
     (painter: SyncablePainter | null | undefined) =>
-      !!painter && nestedHistogram.current === painter && !retiredPainters.current.has(painter),
+      !!painter &&
+      nestedHistogram.current === painter &&
+      !retiredPainters.current.has(painter) &&
+      // Set aside for jsroot: it is still the current painter, but jsroot owns the scene until it comes back.
+      !painter._ndmvrSetAside,
     [],
   );
 
@@ -321,7 +334,9 @@ export default function HistogramWrapper({ id }: HistogramWrapperProps) {
       .getObservable()
       .subscribe((config) => {
         setCurrentShiftStep(getShiftScaleStep(config));
-        if (nestedHistogram.current) syncHistogramAxesVisibility(nestedHistogram.current);
+        // A painter set aside for jsroot is off stage, so its axes must not be pushed at the config's pace.
+        const painter = nestedHistogram.current;
+        if (painter && !painter._ndmvrSetAside) syncHistogramAxesVisibility(painter);
       });
 
     return () => subscription.unsubscribe();
@@ -664,6 +679,22 @@ export default function HistogramWrapper({ id }: HistogramWrapperProps) {
       safeRemoveHistogram(painter, "nested histogram");
       clearNestedMeshes();
     };
+    /**
+     * The native painter set aside while jsroot draws, **not** destroyed.
+     *
+     * The painter holds the pointer — the level the reader has drilled to — and rebuilding it starts again at
+     * the root, so switching to jsroot and back would drop them there. It is kept with its meshes taken out of
+     * the scene, and the switch back updates it in place (`THnPainter.updateHistogram` carries the path
+     * across), which is what the `updating` branch below expects to find.
+     *
+     * `_ndmvrSetAside` is what tells the mesh-sync hooks it is off stage: without it a render it still had
+     * queued would put its meshes back into a scene jsroot is drawing.
+     */
+    const setAsideNested = () => {
+      const painter = nestedHistogram.current;
+      if (painter) painter._ndmvrSetAside = true;
+      clearNestedMeshes();
+    };
     const retireJsroot = () => {
       const painter = jsrootHistogram.current;
       jsrootHistogram.current = null;
@@ -682,9 +713,20 @@ export default function HistogramWrapper({ id }: HistogramWrapperProps) {
           const isJsroot = histo?.opts?.render === "jsroot";
           setIsJsrootRenderer(isJsroot);
 
+          // A new generation is a different tree: rebuild the native painter instead of updating the old
+          // one, whose meshes and pointer belong to the tree that is gone (a second run otherwise draws
+          // over the first one's geometry). A redraw of the same tree keeps its drill position.
+          if (!isJsroot) {
+            const tree = histo?.opts?.treeIdentity ?? histo?.opts?.generation;
+            if (nestedTree.current !== tree) retireNested();
+            nestedTree.current = tree;
+          }
+
           if (isJsroot) {
             clearNestedHistogramFunctions(id);
-            retireNested();
+            // Set aside, not destroyed: the painter keeps the drill level for the way back (see
+            // `setAsideNested`).
+            setAsideNested();
             setJsrootError(null);
 
             if (jsrootHistogram.current) {
@@ -738,23 +780,28 @@ export default function HistogramWrapper({ id }: HistogramWrapperProps) {
             retireJsroot();
             setJsrootError(null);
             const updating = !!nestedHistogram.current;
-            if (!updating) {
-              // Normalize retained draw choices before constructing a new painter.
-              const preparedState = prepareHistogramPadState(id, histo);
-              const painter = new THnPainter(histo, id, histo?.opts);
-              if (preparedState) {
-                painter.selectedArray = preparedState.selectedArray;
-                if (preparedState.selectedSet.length > 0) {
-                  painter.selectedSet = preparedState.selectedSet;
-                }
-                Object.assign(stateSubjectGet(id).getValue(), {
-                  selectedArray: painter.selectedArray,
-                  selectedSet: painter.selectedSet,
-                });
+            // Normalize retained draw choices before the painter reads them — on **both** paths: a painter
+            // kept over the jsroot interlude is updated, and `updateHistogram` re-reads the draw choices from
+            // the core state (`init`). Without this the switch back dropped the reader's array selection and
+            // drew the pad as plain entry ids.
+            const preparedState = prepareHistogramPadState(id, histo);
+            const painter: SyncablePainter = updating
+              ? nestedHistogram.current!
+              : new THnPainter(histo, id, histo?.opts);
+            if (preparedState) {
+              painter.selectedArray = preparedState.selectedArray;
+              if (preparedState.selectedSet.length > 0) {
+                painter.selectedSet = preparedState.selectedSet;
               }
-              nestedHistogram.current = painter;
+              Object.assign(stateSubjectGet(id).getValue(), {
+                selectedArray: painter.selectedArray,
+                selectedSet: painter.selectedSet,
+              });
             }
-            const painter = nestedHistogram.current!;
+            nestedHistogram.current = painter;
+            // Back on stage: the painter kept over the jsroot interlude draws again, carrying the level the
+            // reader was on (`updateHistogram` walks its new pointer back down the same path).
+            painter._ndmvrSetAside = false;
             installNestedPainterMeshSync(painter);
             pendingPainters.current.add(painter);
             let renderPromise;

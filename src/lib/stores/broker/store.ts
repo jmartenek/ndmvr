@@ -12,6 +12,7 @@ interface BrokerStore {
 
   clearError: () => void;
   connect: (url: string) => Promise<void>;
+  observe: (onMessage: (data: unknown) => void) => () => void;
   disconnect: () => void;
 }
 
@@ -56,6 +57,11 @@ export const useBrokerStore = create<BrokerStore>((set, get) => {
       detachWsHandlers = interceptWsProperty(broker, url, set, get);
 
       broker.connect();
+    },
+
+    observe: (onMessage: (data: unknown) => void) => {
+      const sub = brokerManagerGet().getSubject().subscribe(onMessage);
+      return () => sub.unsubscribe();
     },
 
     disconnect: () => {

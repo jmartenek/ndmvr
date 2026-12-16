@@ -61,11 +61,7 @@ export default function BinInfo({ precision = 2 }: BinInfoProps) {
         },
       }}
     >
-      <Container
-        minWidth={250}
-        flexDirection="column"
-        gap={6}
-      >
+      <Container minWidth={250} flexDirection="column" gap={6}>
         <Container flexDirection="row" alignItems="center" gap={4}>
           <Text fontSize={12} fontWeight="bold">
             Level:

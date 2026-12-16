@@ -1,4 +1,4 @@
-import { useState, Children, isValidElement } from "react";
+import { useState, useEffect, Children, isValidElement } from "react";
 import { Container } from "@react-three/uikit";
 import { CopyPlus, X } from "@react-three/uikit-lucide";
 import Dropdown, { DropdownProvider } from "../common/Dropdown";
@@ -6,6 +6,7 @@ import Dropdown, { DropdownProvider } from "../common/Dropdown";
 export interface FrameProps {
   children?: React.ReactNode;
   parentMenuName?: string;
+  onMenuChange?: (menuName: string) => void;
   onSpawn?: (menuName: string) => void;
   onClose?: () => void;
 }
@@ -13,6 +14,7 @@ export interface FrameProps {
 export default function Frame({
   children,
   parentMenuName,
+  onMenuChange,
   onSpawn,
   onClose,
 }: FrameProps) {
@@ -35,10 +37,22 @@ export default function Frame({
     .filter((item) => item.menuName);
 
   const parentIdx = parentMenuName
-    ? Math.max(0, items.findIndex((i) => i.menuName === parentMenuName))
+    ? Math.max(
+      0,
+      items.findIndex((i) => i.menuName === parentMenuName),
+    )
     : 0;
 
   const [activeIndex, setActiveIndex] = useState(parentIdx);
+
+  useEffect(() => {
+    if (!parentMenuName) return;
+    const idx = items.findIndex((i) => i.menuName === parentMenuName);
+    if (idx >= 0 && idx !== activeIndex) {
+      setActiveIndex(idx);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [parentMenuName]);
 
   if (items.length === 0) return null;
 
@@ -60,7 +74,12 @@ export default function Frame({
             placeholder="Select panel"
             options={items.map((item) => item.menuLabel)}
             defaultValue={currentItem.menuLabel}
-            onSelect={(label) => setActiveIndex(items.findIndex((i) => i.menuLabel === label))}
+            onSelect={(label) => {
+              const idx = items.findIndex((i) => i.menuLabel === label);
+              setActiveIndex(idx);
+              const nextName = items[idx]?.menuName;
+              if (nextName) onMenuChange?.(nextName);
+            }}
             width={200}
           />
 

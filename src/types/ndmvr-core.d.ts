@@ -84,45 +84,6 @@ declare module "@ndmspc/ndmvr-core" {
     intersectionHandler(intersection: any, triggerSource: string): void;
   }
 
-  export interface Position {
-    x: number;
-    y: number;
-    z: number;
-  }
-
-  export interface Rotation {
-    x: number;
-    y: number;
-    z: number;
-  }
-
-  export interface Scale {
-    x: number;
-    y: number;
-    z: number;
-  }
-
-  export class CanvasClass {
-    constructor(
-      image: string | HTMLImageElement | null,
-      position: Position,
-      rotation: Rotation,
-      scale: Scale,
-      id: string,
-    );
-    plane: THREE.Mesh;
-    cinemaSub: Subscription;
-    position: Position;
-    rotation: Rotation;
-    scale: Scale;
-    id: string;
-    configSub: Subscription;
-    updateMesh(): void;
-    updateTexture(image: string | HTMLImageElement): void;
-    getPlane(): THREE.Mesh;
-    remove(): void;
-  }
-
   export class HistogramJsrootClass {
     constructor(id: string, obj: any, camera: THREE.Camera);
     histogramGroup: THREE.Group;

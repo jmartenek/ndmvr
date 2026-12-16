@@ -10,7 +10,11 @@ import DrawOptions from "../ui/shared/menu/panels/DrawOptions.tsx";
 import SettingsPanel from "../ui/shared/menu/panels/settings/SettingsPanel.tsx";
 import BrowserContent from "../ui/shared/browser/BrowserContent.tsx";
 import type { BrowserConfig } from "../ui/shared/browser/BrowserContent.tsx";
+import Chat from "../ui/shared/menu/panels/Chat.tsx";
+import { FeatureKey, useFeatureFlagStore } from "../../stores/feature/store.ts";
 import Pads from "../ui/shared/menu/panels/Pads.tsx";
+import ServerInfo from "../ui/shared/menu/panels/ServerInfo.tsx";
+import Explorer from "../ui/shared/menu/Explorer.tsx";
 
 export interface NdmvrEnvProps extends NdmvrBaseProps {
   menuDefaultOpen?: boolean;
@@ -23,6 +27,9 @@ export default function NdmvrEnv({
   browserConfig,
   interactive = true,
 }: NdmvrEnvProps) {
+  const { isFeatureEnabled } = useFeatureFlagStore();
+  const chatEnabled = isFeatureEnabled(FeatureKey.Chat, false);
+
   return (
     <NdmvrBase interactive={interactive}>
       <SceneDecorations />
@@ -30,11 +37,14 @@ export default function NdmvrEnv({
       <Menu defaultOpen={menuDefaultOpen}>
         <Demo />
         <Pads />
+        <Explorer />
         <HttpConnectionMenu />
         <WsConnectionMenu />
         <BrowserMenu browserConfig={browserConfig} />
+        {chatEnabled && <Chat />}
         <BinInfo />
         <DrawOptions />
+        <ServerInfo />
         <SettingsPanel />
       </Menu>
       <BrowserContent browserConfig={browserConfig} />

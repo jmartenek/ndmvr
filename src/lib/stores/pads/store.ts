@@ -16,23 +16,22 @@ interface PadsStore {
   insert: (items: PadInsertItem[]) => void;
 }
 
+function applyTab(tabs: PadTab[], newTab: PadTab, replace?: boolean): PadTab[] {
+  if (replace) return [newTab];
+
+  const exists = tabs.some((t) => t.label === newTab.label);
+  return exists ? tabs.map((t) => (t.label === newTab.label ? newTab : t)) : [...tabs, newTab];
+}
+
 export const usePadsStore = create<PadsStore>((set) => ({
-  pads: { pad1: [], pad2: [], pad3: [], pad4: [] },
+  pads: { pad1: [] },
 
   insert: (items) =>
     set((state) => {
-      const next = { ...state.pads };
+      const pads = { ...state.pads };
       for (const { padId, tab, replace } of items) {
-        if (replace) {
-          next[padId] = [tab];
-          continue;
-        }
-        const list = [...(next[padId] ?? [])];
-        const idx = list.findIndex((t) => t.label === tab.label);
-        if (idx !== -1) list[idx] = tab;
-        else list.push(tab);
-        next[padId] = list;
+        pads[padId] = applyTab(pads[padId] ?? [], tab, replace);
       }
-      return { pads: next };
+      return { pads };
     }),
 }));

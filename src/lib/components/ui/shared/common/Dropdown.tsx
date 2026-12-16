@@ -10,7 +10,7 @@ type DropdownContextType = {
 
 const DropdownContext = createContext<DropdownContextType>({
   openDropdownId: null,
-  setOpenDropdownId: () => { },
+  setOpenDropdownId: () => {},
 });
 
 interface DropdownProviderProps {

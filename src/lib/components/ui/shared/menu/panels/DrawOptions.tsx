@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import Checkbox from "../../common/Checkbox.tsx";
 import Dropdown from "../../common/Dropdown.tsx";
 import { Text } from "@react-three/uikit";
@@ -79,8 +79,6 @@ const toNumberOrNull = (value: string) => {
 };
 
 export default function DrawOptions() {
-  const [minMaxForm, setMinMaxForm] = useState<MinMaxFieldValues>(EMPTY_MIN_MAX_FORM);
-
   const pads = useHistogramWorkspace((state) => state.pads);
   const activePadId = useHistogramWorkspace((state) => state.activePadId);
   const histogram = useHistogramWorkspace((state) =>
@@ -98,15 +96,21 @@ export default function DrawOptions() {
   const minMaxValue = activePadState?.minMaxValue ?? null;
   const selectedRenderer = histogram?.opts?.render ?? "ndmvr";
 
-  useEffect(() => {
-    if (!minMaxValue?.length) {
-      setMinMaxForm(EMPTY_MIN_MAX_FORM);
-      return;
-    }
+  const latestMinMax = minMaxValue?.length
+    ? minMaxValue[minMaxValue.length - 1]?.[selectedArray]
+    : null;
 
-    const latestMinMax = minMaxValue[minMaxValue.length - 1]?.[selectedArray];
+  const [minMaxForm, setMinMaxForm] = useState<MinMaxFieldValues>(() =>
+    extractMinMaxForm(latestMinMax),
+  );
+  const [prevMinMax, setPrevMinMax] = useState(minMaxValue);
+  const [prevArray, setPrevArray] = useState(selectedArray);
+
+  if (minMaxValue !== prevMinMax || selectedArray !== prevArray) {
+    setPrevMinMax(minMaxValue);
+    setPrevArray(selectedArray);
     setMinMaxForm(extractMinMaxForm(latestMinMax));
-  }, [minMaxValue, selectedArray]);
+  }
 
   const updateStateSubject = (updates) => {
     if (!activePadId) return;

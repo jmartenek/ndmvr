@@ -20,7 +20,7 @@ const STORAGE_KEYS = {
   scale: "ndmvr.desktopMenu.scale",
 };
 
-type OverlayState = {
+export type OverlayState = {
   left: number;
   top: number;
   scale: number;
@@ -50,6 +50,8 @@ type UIKitPointerEventLike = {
 
 type DesktopMenuOverlayProps = {
   children: React.ReactNode;
+  initialOverlay?: Partial<OverlayState>;
+  onOverlayChange?: (state: OverlayState) => void;
 };
 
 function clampNumber(value: number, min: number, max: number) {
@@ -77,11 +79,15 @@ function writeStoredNumber(key: string, value: number) {
   }
 }
 
-function readStoredOverlayState(): OverlayState {
+function readStoredOverlayState(initialOverlay?: Partial<OverlayState>): OverlayState {
   return {
-    left: readStoredNumber(STORAGE_KEYS.left, DEFAULT_LEFT),
-    top: readStoredNumber(STORAGE_KEYS.top, DEFAULT_TOP),
-    scale: clampNumber(readStoredNumber(STORAGE_KEYS.scale, DEFAULT_SCALE), MIN_SCALE, MAX_SCALE),
+    left: initialOverlay?.left ?? readStoredNumber(STORAGE_KEYS.left, DEFAULT_LEFT),
+    top: initialOverlay?.top ?? readStoredNumber(STORAGE_KEYS.top, DEFAULT_TOP),
+    scale: clampNumber(
+      initialOverlay?.scale ?? readStoredNumber(STORAGE_KEYS.scale, DEFAULT_SCALE),
+      MIN_SCALE,
+      MAX_SCALE,
+    ),
   };
 }
 
@@ -149,19 +155,45 @@ function areOverlayStatesEqual(a: OverlayState, b: OverlayState) {
   return a.left === b.left && a.top === b.top && a.scale === b.scale;
 }
 
-export default function DesktopMenuOverlay({ children }: DesktopMenuOverlayProps) {
+export default function DesktopMenuOverlay({
+  children,
+  initialOverlay,
+  onOverlayChange,
+}: DesktopMenuOverlayProps) {
   const canvasSize = useThree((state) => state.size);
   const enabled = useThree((state) => state.events.enabled);
   const setInteracting = useUIInteractionOwner();
   const [overlayReady, setOverlayReady] = useState(false);
-  const [overlay, setOverlay] = useState<OverlayState>(() => readStoredOverlayState());
+  const [overlay, setOverlay] = useState<OverlayState>(() =>
+    readStoredOverlayState(initialOverlay),
+  );
   const overlayRef = useRef(overlay);
+  const onOverlayChangeRef = useRef(onOverlayChange);
   const interactionRef = useRef<InteractionState | null>(null);
   const cleanupInteractionRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
+    onOverlayChangeRef.current = onOverlayChange;
+  }, [onOverlayChange]);
+
+  useEffect(() => {
     overlayRef.current = overlay;
   }, [overlay]);
+
+  useEffect(() => {
+    if (
+      initialOverlay?.left === undefined &&
+      initialOverlay?.top === undefined &&
+      initialOverlay?.scale === undefined
+    ) {
+      return;
+    }
+    const next = clampOverlayState(readStoredOverlayState(initialOverlay), canvasSize);
+    if (!areOverlayStatesEqual(overlayRef.current, next)) {
+      overlayRef.current = next;
+      setOverlay(next);
+    }
+  }, [initialOverlay?.left, initialOverlay?.top, initialOverlay?.scale, canvasSize]);
 
   useEffect(() => {
     let firstFrame = 0;
@@ -170,6 +202,7 @@ export default function DesktopMenuOverlay({ children }: DesktopMenuOverlayProps
     firstFrame = window.requestAnimationFrame(() => {
       secondFrame = window.requestAnimationFrame(() => {
         setOverlayReady(true);
+        onOverlayChangeRef.current?.(overlayRef.current);
       });
     });
 
@@ -188,6 +221,7 @@ export default function DesktopMenuOverlay({ children }: DesktopMenuOverlayProps
       if (areOverlayStatesEqual(current, next)) return current;
       overlayRef.current = next;
       persistOverlayState(next);
+      onOverlayChangeRef.current?.(next);
       return next;
     });
   }, [canvasSize.width, canvasSize.height]);
@@ -198,6 +232,13 @@ export default function DesktopMenuOverlay({ children }: DesktopMenuOverlayProps
       cleanupInteractionRef.current?.();
     };
   }, [enabled]);
+
+  const commitOverlay = (next: OverlayState) => {
+    overlayRef.current = next;
+    setOverlay(next);
+    persistOverlayState(next);
+    onOverlayChangeRef.current?.(next);
+  };
 
   const beginDrag = (event: unknown) => {
     const pointerEvent = getPointerEventSource(event);
@@ -249,10 +290,7 @@ export default function DesktopMenuOverlay({ children }: DesktopMenuOverlayProps
       cleanupInteractionRef.current = null;
       setInteracting(false);
 
-      const next = clampOverlayState(overlayRef.current, canvasSize);
-      overlayRef.current = next;
-      setOverlay(next);
-      persistOverlayState(next);
+      commitOverlay(clampOverlayState(overlayRef.current, canvasSize));
     };
 
     cleanupInteractionRef.current = () => {
@@ -263,7 +301,7 @@ export default function DesktopMenuOverlay({ children }: DesktopMenuOverlayProps
       interactionRef.current = null;
       cleanupInteractionRef.current = null;
       setInteracting(false);
-      persistOverlayState(overlayRef.current);
+      commitOverlay(overlayRef.current);
     };
 
     window.addEventListener("pointermove", handlePointerMove, true);
@@ -330,10 +368,7 @@ export default function DesktopMenuOverlay({ children }: DesktopMenuOverlayProps
       cleanupInteractionRef.current = null;
       setInteracting(false);
 
-      const next = clampOverlayState(overlayRef.current, canvasSize);
-      overlayRef.current = next;
-      setOverlay(next);
-      persistOverlayState(next);
+      commitOverlay(clampOverlayState(overlayRef.current, canvasSize));
     };
 
     cleanupInteractionRef.current = () => {
@@ -344,7 +379,7 @@ export default function DesktopMenuOverlay({ children }: DesktopMenuOverlayProps
       interactionRef.current = null;
       cleanupInteractionRef.current = null;
       setInteracting(false);
-      persistOverlayState(overlayRef.current);
+      commitOverlay(overlayRef.current);
     };
 
     window.addEventListener("pointermove", handlePointerMove, true);

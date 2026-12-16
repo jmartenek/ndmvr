@@ -1,16 +1,18 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@react-three/uikit-default";
 import { Text, Container } from "@react-three/uikit";
+import { ArrowLeft, ArrowRight, Download, X } from "@react-three/uikit-lucide";
 import Input from "../../../common/Input.tsx";
 import openapiSchema from "../../../../../../config/ndmvrConfigOpenApi.json";
 import { configSubjectGet } from "@ndmspc/ndmvr-core";
+import { usePadsStore } from "../../../../../../stores/pads/store";
+import { useWorkspaceLayoutStore } from "../../../../../../stores/menu/workspaceStore";
 
 import {
   buildEnvironmentFromSettings,
   buildSettingsImport,
   createValidator,
   flattenSchema,
-  getSettingsDefaults,
   readSettings,
   readGridSettings,
 } from "./settings-helpers";
@@ -25,6 +27,11 @@ const gridSchema = Object.fromEntries(
 );
 const validate = createValidator(openapiSchema);
 
+const ITEMS_PER_PAGE = 3;
+const VALIDATION_DELAY_MS = 650;
+
+type SettingsView = "main" | "validating" | "error";
+
 export default function SettingsPanel() {
   const [settings, setSettings] = useState(() =>
     readSettings(scalarSchema, configSubjectGet().getValue()?.config?.environment),
@@ -33,10 +40,20 @@ export default function SettingsPanel() {
     readGridSettings(gridSchema, configSubjectGet().getHistogramGridConfig()),
   );
   const gridDraftRef = useRef(gridDraft);
-  const [manualLayout, setManualLayout] = useState(
-    () => !configSubjectGet().getHistogramGridConfig(),
+
+  const [view, setView] = useState<SettingsView>("main");
+  const [page, setPage] = useState(0);
+  const [selectedFileName, setSelectedFileName] = useState<string>("");
+  const [errorDetail, setErrorDetail] = useState<string | null>(null);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+
+  const validationTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const allEntries = useMemo(
+    () => [...Object.entries(scalarSchema), ...Object.entries(gridSchema)],
+    [],
   );
-  const [error, setError] = useState<string | null>(null);
+  const totalPages = Math.max(1, Math.ceil(allEntries.length / ITEMS_PER_PAGE));
 
   useEffect(() => {
     const sub = configSubjectGet()
@@ -46,151 +63,482 @@ export default function SettingsPanel() {
         const accepted = readSettings(scalarSchema, subject.getValue()?.config?.environment);
         const grid = subject.getHistogramGridConfig();
         setSettings(accepted);
-        setManualLayout(grid === null);
         if (grid) {
           const acceptedGrid = readGridSettings(gridSchema, grid);
           gridDraftRef.current = acceptedGrid;
           setGridDraft(acceptedGrid);
         }
       });
-    return () => sub.unsubscribe();
+    return () => {
+      sub.unsubscribe();
+      if (validationTimerRef.current !== null) {
+        clearTimeout(validationTimerRef.current);
+      }
+    };
   }, []);
 
-  const updateGridDraft = (draft: Record<string, unknown>) => {
-    gridDraftRef.current = draft;
-    setGridDraft(draft);
+  const handleFieldChange = (path: string, value: string) => {
+    setStatusMessage(null);
+    setErrorDetail(null);
+    if (path.startsWith("histogramPads.")) {
+      const nextGrid = { ...gridDraftRef.current, [path]: value };
+      gridDraftRef.current = nextGrid;
+      setGridDraft(nextGrid);
+    } else {
+      setSettings((prev) => ({ ...prev, [path]: value }));
+    }
   };
 
-  const applyNow = (updatedSettings: Record<string, unknown>) => {
+  const handleSave = () => {
     try {
+      const combinedDraft = { ...settings, ...gridDraftRef.current };
       const environment = buildEnvironmentFromSettings(
         flatSchema,
-        updatedSettings,
+        combinedDraft,
         configSubjectGet().getValue()?.config?.environment,
         validate,
       );
       configSubjectGet().next({ config: { environment } });
-      setError(null);
-      return true;
+      setErrorDetail(null);
+      setStatusMessage("Settings saved.");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Invalid settings");
-      return false;
+      setStatusMessage(null);
+      setErrorDetail(err instanceof Error ? err.message : "Invalid settings");
     }
   };
 
-  const resetToDefaults = () => {
-    applyNow(getSettingsDefaults(flatSchema));
+  const handleExportScene = () => {
+    const subject = configSubjectGet();
+    const snapshot = {
+      config: subject.getValue()?.config ?? {},
+      pads: usePadsStore.getState().pads,
+      windows: useWorkspaceLayoutStore.getState().windows,
+    };
+    const blob = new Blob([JSON.stringify(snapshot, null, 2)], {
+      type: "application/json",
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "workspace.json";
+    a.click();
+    URL.revokeObjectURL(url);
+    setStatusMessage("Exported workspace.json");
   };
 
-  const importConfig = () => {
+  const startFileImport = () => {
     const input = document.createElement("input");
     input.type = "file";
-    input.accept = "application/json";
     input.onchange = (e) => {
       const target = e.target as HTMLInputElement;
       const file = target.files?.[0];
       if (!file) return;
 
+      setSelectedFileName(file.name);
+      setErrorDetail(null);
+      setStatusMessage(null);
+      setView("validating");
+
+      if (validationTimerRef.current !== null) {
+        clearTimeout(validationTimerRef.current);
+      }
+
       const reader = new FileReader();
       reader.onload = () => {
-        try {
-          const result = reader.result;
-          if (typeof result !== "string") {
-            throw new Error("File content is not a string");
+        const result = reader.result;
+        validationTimerRef.current = setTimeout(() => {
+          validationTimerRef.current = null;
+          try {
+            if (!file.name.toLowerCase().endsWith(".json")) {
+              throw new Error("Expected a .json scene configuration file.");
+            }
+            if (typeof result !== "string") {
+              throw new Error("File content is not readable text.");
+            }
+            const json = JSON.parse(result);
+            if (!json || typeof json !== "object" || !json.config || typeof json.config !== "object") {
+              throw new Error("Import a Core configuration object containing config.");
+            }
+
+            const env = json.config.environment;
+            const subject = configSubjectGet();
+
+            if (env && typeof env === "object" && Array.isArray(env.histogramPads)) {
+              subject.next({ config: { environment: { ...env, histogramPads: [] } } });
+              usePadsStore.setState({ pads: {} });
+
+              requestAnimationFrame(() => {
+                subject.next({ config: { environment: env } });
+                if (json.pads && typeof json.pads === "object") {
+                  usePadsStore.setState({ pads: json.pads });
+                }
+              });
+            } else {
+              const imported = buildSettingsImport(
+                flatSchema,
+                json,
+                subject.getValue()?.config?.environment,
+                gridDraftRef.current,
+                validate,
+              );
+              if (Object.keys(imported.environment).length > 0) {
+                subject.next({ config: { environment: imported.environment } });
+              }
+            }
+
+            if (Array.isArray(json.windows) && json.windows.length > 0) {
+              useWorkspaceLayoutStore.getState().setWindows(
+                json.windows.map((w: Record<string, unknown>) => ({
+                  id: typeof w.id === "string" && w.id ? w.id : crypto.randomUUID(),
+                  menuName: typeof w.menuName === "string" ? w.menuName : undefined,
+                  left: typeof w.left === "number" ? w.left : undefined,
+                  top: typeof w.top === "number" ? w.top : undefined,
+                  scale: typeof w.scale === "number" ? w.scale : undefined,
+                })),
+              );
+            }
+
+            setView("main");
+            setErrorDetail(null);
+            setStatusMessage(`Imported ${file.name}`);
+          } catch (err) {
+            setErrorDetail(err instanceof Error ? err.message : "Invalid JSON scene file");
+            setView("error");
           }
-          const json = JSON.parse(result);
-          const imported = buildSettingsImport(
-            flatSchema,
-            json,
-            configSubjectGet().getValue()?.config?.environment,
-            gridDraftRef.current,
-            validate,
-          );
-          if (Object.keys(imported.environment).length > 0) {
-            configSubjectGet().next({ config: { environment: imported.environment } });
-          }
-          setError(null);
-        } catch (err) {
-          setError(err instanceof Error ? err.message : "Invalid JSON config file");
-        }
+        }, VALIDATION_DELAY_MS);
       };
-      reader.onerror = () => setError("Could not read the configuration file");
+      reader.onerror = () => {
+        setErrorDetail("Could not read the selected file.");
+        setView("error");
+      };
       reader.readAsText(file);
     };
     input.click();
   };
 
-  return (
-    <Container flexDirection="column" gap={12} height={300} width={600} minWidth={300}>
-      <Container
-        flexDirection="column"
-        flexGrow={1}
-        overflow="scroll"
-        height={100}
-        scrollbarColor="#475569"
-      >
-        <Container flexDirection="column" flexShrink={0}>
-          {Object.entries(scalarSchema).map(([path, schema]) => (
-            <Container key={path} flexDirection="row" margin={25} gap={8} alignItems="center">
-              <Text minWidth={400} fontSize={12}>
-                {(schema as { title?: string })?.title || path}:
-              </Text>
-              <Input
-                classList={["input"]}
-                fontSize={12}
-                value={String(settings[path] ?? "")}
-                onValueChange={(v) => {
-                  const updated = { ...settings, [path]: v };
-                  setSettings(updated);
-                  applyNow({ [path]: v });
-                }}
-                minWidth={100}
-              />
-            </Container>
-          ))}
+  // --- SCREEN 2: Validating file ---
+  if (view === "validating") {
+    return (
+      <Container flexDirection="column" gap={14} width={360}>
+        <Text fontSize={18} fontWeight="bold" color="#f8fafc">
+          Settings
+        </Text>
 
-          <Text classList={["menuHeader"]}>Replacement grid</Text>
-          <Text>
-            {manualLayout
-              ? "Current layout: manual. Grid settings replace the layout."
-              : "Editing these settings replaces the current histogram pads."}
+        <Text fontSize={12} color="#94a3b8">
+          Checking the imported file before opening the workspace.
+        </Text>
+
+        <Container
+          width="100%"
+          flexDirection="column"
+          alignItems="center"
+          justifyContent="center"
+          gap={6}
+          paddingY={26}
+          paddingX={16}
+          borderRadius={10}
+          borderWidth={1}
+          borderColor="#334155"
+          backgroundColor="#0f172a"
+        >
+          <Text fontSize={14} fontWeight="bold" color="#f8fafc">
+            {selectedFileName || "Scene.json"}
           </Text>
-          {Object.entries(gridSchema).map(([path, schema]) => (
-            <Container key={path} flexDirection="row" margin={25} gap={8} alignItems="center">
-              <Text minWidth={400} fontSize={12}>
-                {schema.title || path}:
-              </Text>
-              <Input
-                classList={["input"]}
-                fontSize={12}
-                value={String(gridDraft[path] ?? "")}
-                onValueChange={(value) => {
-                  const nextDraft = { ...gridDraftRef.current, [path]: value };
-                  updateGridDraft(nextDraft);
-                  applyNow(nextDraft);
-                }}
-                minWidth={100}
-              />
-            </Container>
-          ))}
+          <Text fontSize={12} color="#94a3b8">
+            File selected for import
+          </Text>
+        </Container>
+
+        <Container flexDirection="column" gap={8} width="100%">
+          <Container
+            flexDirection="row"
+            justifyContent="space-between"
+            alignItems="center"
+            paddingBottom={6}
+            borderBottomWidth={1}
+            borderColor="#334155"
+          >
+            <Text fontSize={12} color="#94a3b8">
+              File
+            </Text>
+            <Text fontSize={12} fontWeight="bold" color="#f8fafc">
+              {selectedFileName || "Scene.json"}
+            </Text>
+          </Container>
+
+          <Container flexDirection="row" justifyContent="space-between" alignItems="center">
+            <Text fontSize={12} color="#94a3b8">
+              Validation
+            </Text>
+            <Text fontSize={12} fontWeight="bold" color="#fbbf24">
+              Checking JSON structure...
+            </Text>
+          </Container>
+        </Container>
+
+        <Container flexDirection="row" alignItems="center" gap={10} marginTop={4}>
+          <Container
+            height={34}
+            paddingX={16}
+            borderRadius={8}
+            backgroundColor="#334155"
+            alignItems="center"
+            justifyContent="center"
+          >
+            <Text fontSize={13} color="#94a3b8">
+              Import
+            </Text>
+          </Container>
+          <Container
+            height={34}
+            paddingX={16}
+            borderRadius={8}
+            backgroundColor="#334155"
+            alignItems="center"
+            justifyContent="center"
+          >
+            <Text fontSize={13} color="#94a3b8">
+              Save
+            </Text>
+          </Container>
+        </Container>
+      </Container>
+    );
+  }
+
+  // --- SCREEN 3: Invalid file (Error state) ---
+  if (view === "error") {
+    return (
+      <Container flexDirection="column" gap={14} width={360}>
+        <Text fontSize={18} fontWeight="bold" color="#f8fafc">
+          Settings
+        </Text>
+
+        <Container flexDirection="row" alignItems="center" gap={6}>
+          <X width={18} height={18} color="#ef4444" />
+          <Text fontSize={16} fontWeight="bold" color="#f8fafc">
+            Error
+          </Text>
+        </Container>
+
+        <Container flexDirection="column" gap={6} width="100%">
+          <Text fontSize={12} color="#cbd5e1">
+            Imported file
+          </Text>
+
+          <Container
+            width="100%"
+            paddingX={12}
+            paddingY={10}
+            borderRadius={8}
+            borderWidth={1.5}
+            borderColor="#ef4444"
+            backgroundColor="#1e1b24"
+          >
+            <Text fontSize={13} color="#f8fafc">
+              {selectedFileName || "Unknown file"}
+            </Text>
+          </Container>
+
+          <Text fontSize={12} color="#ef4444">
+            Invalid file. The scene could not be imported.
+          </Text>
+          {errorDetail && (
+            <Text fontSize={11} color="#fca5a5">
+              {errorDetail}
+            </Text>
+          )}
+        </Container>
+
+        <Container flexDirection="column" gap={4} width="100%">
+          <Text fontSize={13} fontWeight="bold" color="#f8fafc">
+            Your workspace has not changed.
+          </Text>
+          <Text fontSize={12} color="#94a3b8">
+            Check that the file contains a valid JSON scene, then import it again.
+          </Text>
+        </Container>
+
+        <Container flexDirection="row" alignItems="center" gap={10} marginTop={4}>
+          <Button
+            classList={["buttonPrimary"]}
+            height={34}
+            paddingX={16}
+            hover={{ backgroundColor: "#059669" }}
+            onClick={startFileImport}
+          >
+            <Text fontSize={13}>Import new</Text>
+          </Button>
+
+          <Container
+            height={34}
+            paddingX={16}
+            borderRadius={8}
+            backgroundColor="#334155"
+            hover={{ backgroundColor: "#475569" }}
+            alignItems="center"
+            justifyContent="center"
+            cursor="pointer"
+            onClick={() => {
+              setView("main");
+              setErrorDetail(null);
+            }}
+          >
+            <Text fontSize={13} color="#f8fafc">
+              Close
+            </Text>
+          </Container>
+        </Container>
+      </Container>
+    );
+  }
+
+  // --- SCREEN 1: Main Settings ---
+  const safePage = Math.min(page, totalPages - 1);
+  const pageItems = allEntries.slice(
+    safePage * ITEMS_PER_PAGE,
+    safePage * ITEMS_PER_PAGE + ITEMS_PER_PAGE,
+  );
+
+  return (
+    <Container flexDirection="column" gap={14} width={360}>
+      <Container width="100%" flexDirection="row" alignItems="center" justifyContent="space-between">
+        <Text fontSize={20} fontWeight="bold" color="#f8fafc">
+          Settings
+        </Text>
+
+        <Container
+          height={28}
+          paddingX={10}
+          borderRadius={6}
+          backgroundColor="#1e293b"
+          hover={{ backgroundColor: "#334155" }}
+          flexDirection="row"
+          alignItems="center"
+          justifyContent="center"
+          gap={5}
+          cursor="pointer"
+          onClick={handleExportScene}
+        >
+          <Download width={12} height={12} color="#cbd5e1" />
+          <Text fontSize={11} color="#cbd5e1">
+            Export
+          </Text>
         </Container>
       </Container>
 
-      {error && <Text color="#ef4444">{error}</Text>}
+      <Container flexDirection="column" gap={12} width="100%">
+        {pageItems.map(([path, schema]) => {
+          const isGrid = path.startsWith("histogramPads.");
+          const rawValue = isGrid ? gridDraft[path] : settings[path];
+          const label = (schema as { title?: string })?.title || path;
 
+          return (
+            <Container key={path} flexDirection="column" gap={6} width="100%">
+              <Text fontSize={12} color="#cbd5e1">
+                {label}
+              </Text>
+              <Input
+                classList={["input"]}
+                width="100%"
+                fontSize={13}
+                value={String(rawValue ?? "")}
+                onValueChange={(v) => handleFieldChange(path, v)}
+              />
+            </Container>
+          );
+        })}
+      </Container>
+
+      {/* Pagination row (Prev / Next ->) */}
       <Container
+        width="100%"
         flexDirection="row"
-        justifyContent="center"
         alignItems="center"
-        gap={12}
-        marginTop={8}
+        justifyContent="space-between"
       >
-        <Button hover={{ backgroundColor: "#059669" }} onClick={resetToDefaults} minWidth={120}>
-          <Text>Reset to default</Text>
-        </Button>
+        {safePage > 0 ? (
+          <Container
+            flexDirection="row"
+            alignItems="center"
+            gap={4}
+            cursor="pointer"
+            onClick={() => setPage((p) => Math.max(0, p - 1))}
+          >
+            <ArrowLeft width={14} height={14} color="#cbd5e1" />
+            <Text fontSize={12} color="#cbd5e1">
+              Prev
+            </Text>
+          </Container>
+        ) : (
+          <Container />
+        )}
 
-        <Button hover={{ backgroundColor: "#059669" }} onClick={importConfig} minWidth={120}>
-          <Text>Import JSON</Text>
+        <Text fontSize={11} color="#64748b">
+          {safePage + 1} / {totalPages}
+        </Text>
+
+        {safePage < totalPages - 1 ? (
+          <Container
+            flexDirection="row"
+            alignItems="center"
+            gap={4}
+            cursor="pointer"
+            onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))}
+          >
+            <Text fontSize={12} color="#cbd5e1">
+              Next
+            </Text>
+            <ArrowRight width={14} height={14} color="#cbd5e1" />
+          </Container>
+        ) : (
+          <Container />
+        )}
+      </Container>
+
+      {errorDetail && (
+        <Text fontSize={12} color="#ef4444">
+          {errorDetail}
+        </Text>
+      )}
+      {statusMessage && (
+        <Text fontSize={12} color="#34d399">
+          {statusMessage}
+        </Text>
+      )}
+
+      {/* Bottom Actions: Import | Save */}
+      <Container
+        width="100%"
+        flexDirection="row"
+        alignItems="center"
+        justifyContent="flex-start"
+        gap={10}
+        marginTop={4}
+      >
+        <Container
+          height={34}
+          paddingX={16}
+          borderRadius={8}
+          hover={{ backgroundColor: "#1e293b" }}
+          alignItems="center"
+          justifyContent="center"
+          cursor="pointer"
+          onClick={startFileImport}
+        >
+          <Text fontSize={13} color="#e2e8f0">
+            Import
+          </Text>
+        </Container>
+
+        <Button
+          classList={["buttonPrimary"]}
+          height={34}
+          paddingX={20}
+          hover={{ backgroundColor: "#059669" }}
+          onClick={handleSave}
+        >
+          <Text fontSize={13}>Save</Text>
         </Button>
       </Container>
     </Container>
